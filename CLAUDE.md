@@ -99,3 +99,8 @@ on Linux/macOS plus status-reader smoke checks, then publishes only if they pass
 ## Map pages (diagrams/)
 
 Every map page must be listed in the nav and in Explore, from the registry `diagrams/_shared/maps.json`. To add one: create `diagrams/<map>/map.json` (or `map.py`), add its entry (title, blurb, path, thumb, logo) to the registry, add a 960x600 thumb, run `python3 diagrams/_shared/sync_explore.py` then `python3 diagrams/_shared/build_skillmap.py <map>`. The build and `sync_explore.py --check` fail if a map page has no registry entry or the Explore cards are stale.
+
+## Fork working rules
+
+This repo is a fork. Before any work, read `docs/fork/Agent Working Rules.md` and `PROGRESS.md`.
+`docs/fork/` mirrors the project docs: never edit it here.
