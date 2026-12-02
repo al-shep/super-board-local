@@ -5,15 +5,14 @@ Upstream base: 3.3.0 (d0b7d5a6850614ca809477c1af43d5d7da408726)
 Active milestone: 0 Baseline
 
 ## Waiting on a human
-- Pull request for Milestone 0 not opened: the build session has no push access to the fork (GitHub account not linked). Branch `fork/m0-baseline` exists only as a patch, since 2026-12-01
-- Merge the Milestone 0 pull request once it is open, Alec, since 2026-12-01
+- Merge the Milestone 0 pull request, #1, Alec, since 2026-12-01
 - Turn on branch protection for `main` on the fork, Alec, since 2026-12-01
 - Question: upstream has no `v3.3.0` tag (newest tag is `v3.1.2`) although `VERSION` says 3.3.0. Is "upstream release" for sync checks the `VERSION` file on `main`, or a tag? Since 2026-12-01
 
 ## Milestones
 | # | Name | Status | Pull requests | Report |
 | --- | --- | --- | --- | --- |
-| 0 | Baseline | active (work done, pull request not opened) | none yet | reports/2026-12-01-milestone-0.md |
+| 0 | Baseline | active (waiting on merge) | #1 | reports/2026-12-01-milestone-0.md |
 | 1 | Inventory and contract | not started | | |
 | 2 | Forge setting | not started | | |
 | 3 | Gitea read path | not started | | |
@@ -47,4 +46,4 @@ Nothing has been downloaded yet. Gitea and OpenCode are pinned in Milestones 3 a
 - Decide whether pull request bodies use upstream's marker blocks or the four-part format in the working rules. The two formats differ.
 
 ## Log
-- 2026-12-01: Milestone 0. Baseline suite green on unmodified d0b7d5a (64 suites). Added ledger, report, docs mirror and CLAUDE.md pointer on branch `fork/m0-baseline`. Pull request not opened: no push access.
+- 2026-12-01: Milestone 0. Baseline suite green on unmodified d0b7d5a (64 suites). Added ledger, report, docs mirror and CLAUDE.md pointer. Opened pull request #1.
