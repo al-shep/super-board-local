@@ -1,0 +1,399 @@
+{
+ "about": "Hand-written. The Gitea answer for every gh command in docs/fork/forge-inventory.md, keyed by the command as the inventory names it. Checked against the Gitea v1.27.3 API description (templates/swagger/v1_json.tmpl at tag v1.27.3). fork-tools/forge-inventory.py --check fails when a command has no entry here.",
+ "handling": {
+  "shim": "The gh-compatible command answers it from Gitea's REST API in gh's output shape. Reads are built in Milestone 3, writes in Milestone 4, the merge and approval reads in Milestone 5.",
+  "labels": "The gh-compatible command answers it from the status labels, acting as one board with one Status field. Gitea 1.27.3 has no board API.",
+  "native": "A Gitea code path written for this one call, because it is GraphQL. The gh-compatible command refuses every other GraphQL query.",
+  "github-only": "Only has a meaning on GitHub. On a Gitea board the layer gives a fixed harmless answer or refuses, and the caller already copes.",
+  "onboarding": "A GitHub sign-in or setup step in the docs. Gitea gets its own onboarding text in Milestone 7.",
+  "docs-only": "A doc names it as a family of commands, a permission pattern or a forbidden example. Nothing to build."
+ },
+ "not_commands": [
+  {
+   "file": "scripts/super-board-run.sh",
+   "contains": "(race or gh api error)",
+   "reason": "log message"
+  },
+  {
+   "file": "skills/super-build/scripts/super-build-dispatch.sh",
+   "contains": "error: gh issue view",
+   "reason": "error message"
+  },
+  {
+   "file": "skills/super-collect/scripts/collect_prs.py",
+   "contains": "gh api graphql failed",
+   "reason": "error message"
+  }
+ ],
+ "answers": {
+  "auth": {
+   "handling": "docs-only",
+   "gitea": "Nothing to build.",
+   "note": "Names the command family."
+  },
+  "auth login": {
+   "handling": "onboarding",
+   "gitea": "No sign-in on Gitea: the token is read from the environment variable the board config names."
+  },
+  "auth refresh": {
+   "handling": "onboarding",
+   "gitea": "No token scopes to refresh: a Gitea token gets its scopes when it is made."
+  },
+  "auth status": {
+   "handling": "shim",
+   "gitea": "`GET /user` with the token.",
+   "note": "Lane docs ask agents to confirm it works, so it must answer."
+  },
+  "auth switch": {
+   "handling": "onboarding",
+   "gitea": "No account switching: the owner and the robot each have their own token."
+  },
+  "issue": {
+   "handling": "docs-only",
+   "gitea": "Nothing to build.",
+   "note": "Names the command family."
+  },
+  "issue close": {
+   "handling": "shim",
+   "gitea": "`PATCH /repos/{owner}/{repo}/issues/{index}` with `state: closed`.",
+   "note": "`--reason` has no Gitea field and is dropped. Open question 3."
+  },
+  "issue comment": {
+   "handling": "shim",
+   "gitea": "`POST /repos/{owner}/{repo}/issues/{index}/comments`."
+  },
+  "issue create": {
+   "handling": "shim",
+   "gitea": "`POST /repos/{owner}/{repo}/issues`. Label names are turned into ids first (`GET /repos/{owner}/{repo}/labels`). Prints the issue URL as gh does."
+  },
+  "issue delete": {
+   "handling": "docs-only",
+   "gitea": "Nothing to build.",
+   "note": "Listed in `status.md` as a command the status verb must never run."
+  },
+  "issue edit": {
+   "handling": "shim",
+   "gitea": "Assignees: `POST` and `DELETE /repos/{owner}/{repo}/issues/{index}/assignees`. Labels: `POST /repos/{owner}/{repo}/issues/{index}/labels` by name, `DELETE /repos/{owner}/{repo}/issues/{index}/labels/{id}` by id after a lookup.",
+   "note": "The claim lock is `--add-assignee`. Hardest command 3."
+  },
+  "issue list": {
+   "handling": "shim",
+   "gitea": "`GET /repos/{owner}/{repo}/issues?type=issues` with `state`, `labels`, `assigned_by`, paged with `page` and `limit`.",
+   "note": "`stateReason` has no Gitea field: returned as null. Open question 3."
+  },
+  "issue view": {
+   "handling": "shim",
+   "gitea": "`GET /repos/{owner}/{repo}/issues/{index}`, plus `GET /repos/{owner}/{repo}/issues/{index}/comments` when `comments` is asked for.",
+   "note": "State is upper-cased to `OPEN` or `CLOSED` as gh prints it."
+  },
+  "label create": {
+   "handling": "shim",
+   "gitea": "`POST /repos/{owner}/{repo}/labels`. `--force` becomes `PATCH /repos/{owner}/{repo}/labels/{id}` when the label exists."
+  },
+  "label delete": {
+   "handling": "docs-only",
+   "gitea": "Nothing to build.",
+   "note": "Listed in `status.md` as a command the status verb must never run."
+  },
+  "label edit": {
+   "handling": "docs-only",
+   "gitea": "Nothing to build.",
+   "note": "Listed in `status.md` as a command the status verb must never run."
+  },
+  "label list": {
+   "handling": "shim",
+   "gitea": "`GET /repos/{owner}/{repo}/labels`."
+  },
+  "pr": {
+   "handling": "docs-only",
+   "gitea": "Nothing to build.",
+   "note": "Names the command family."
+  },
+  "pr checks": {
+   "handling": "shim",
+   "gitea": "`GET /repos/{owner}/{repo}/commits/{ref}/status` for the head commit.",
+   "note": "Only in the permission list in `run-workflow.md`. Gitea Actions results: to verify."
+  },
+  "pr comment": {
+   "handling": "shim",
+   "gitea": "`POST /repos/{owner}/{repo}/issues/{index}/comments`. A pull request is an issue on Gitea too."
+  },
+  "pr create": {
+   "handling": "shim",
+   "gitea": "`POST /repos/{owner}/{repo}/pulls`. Label names are turned into ids first.",
+   "note": "`--draft`: the create and edit bodies have no draft field in 1.27.3. Open question 2."
+  },
+  "pr diff": {
+   "handling": "shim",
+   "gitea": "`GET /repos/{owner}/{repo}/pulls/{index}.diff`.",
+   "note": "The read helper checks this diff against the counts from `pr view`. Hardest command 2."
+  },
+  "pr edit": {
+   "handling": "shim",
+   "gitea": "`PATCH /repos/{owner}/{repo}/pulls/{index}` for title, body and labels.",
+   "note": "Only in the permission list and a forbidden list. The pack edits bodies through `super-board-pr-body.sh`."
+  },
+  "pr list": {
+   "handling": "shim",
+   "gitea": "`GET /repos/{owner}/{repo}/pulls?state=`. `merged` is `closed` filtered on `merged`. `files` costs one `GET /repos/{owner}/{repo}/pulls/{index}/files` per pull request.",
+   "note": "`--search` uses GitHub search words. Only the two forms in the docs are answered, by filtering. Open question 5."
+  },
+  "pr merge": {
+   "handling": "shim",
+   "gitea": "`POST /repos/{owner}/{repo}/pulls/{index}/merge` with `do: squash`, `head_commit_id`, `delete_branch_after_merge`, `merge_title_field`, `merge_message_field`.",
+   "note": "Safety gate, Milestone 5. `--auto` is refused. Hardest command 1."
+  },
+  "pr ready": {
+   "handling": "shim",
+   "gitea": "`PATCH /repos/{owner}/{repo}/pulls/{index}` to clear the draft mark.",
+   "note": "How the draft mark is set and cleared through the API: open question 2."
+  },
+  "pr view": {
+   "handling": "shim",
+   "gitea": "`GET /repos/{owner}/{repo}/pulls/{index}`, plus `/files` and the issue comments when asked for.",
+   "note": "Field names differ: `headRefOid` is `head.sha`, `mergeCommit.oid` is `merge_commit_sha`, `changedFiles` is `changed_files`, `files[].path` is `filename`. State is `MERGED` when `merged` is true."
+  },
+  "release create": {
+   "handling": "docs-only",
+   "gitea": "Nothing to build.",
+   "note": "Listed in `status.md` as a command the status verb must never run."
+  },
+  "repo create": {
+   "handling": "onboarding",
+   "gitea": "The repo is made in Gitea before onboarding starts."
+  },
+  "repo delete": {
+   "handling": "docs-only",
+   "gitea": "Nothing to build.",
+   "note": "Listed in `status.md` as a command the status verb must never run."
+  },
+  "repo edit": {
+   "handling": "docs-only",
+   "gitea": "Nothing to build.",
+   "note": "Listed in `status.md` as a command the status verb must never run."
+  },
+  "repo view": {
+   "handling": "shim",
+   "gitea": "`GET /repos/{owner}/{repo}`. `nameWithOwner` is `full_name`, `defaultBranchRef.name` is `default_branch`.",
+   "note": "The repo comes from the board config, else from the git remote."
+  },
+  "api": {
+   "handling": "docs-only",
+   "gitea": "Nothing to build.",
+   "note": "Names `gh api` without a path, or as a permission pattern."
+  },
+  "api DELETE repos/{owner}/{repo}/issues/{n}/assignees": {
+   "handling": "shim",
+   "gitea": "Same path on Gitea. Body `{\"assignees\": [...]}`."
+  },
+  "api DELETE repos/{owner}/{repo}/issues/{n}/labels/{n}": {
+   "handling": "shim",
+   "gitea": "`DELETE /repos/{owner}/{repo}/issues/{index}/labels/{id}`.",
+   "note": "Gitea takes the label id here, the docs pass the name: looked up first."
+  },
+  "api GET rate_limit": {
+   "handling": "github-only",
+   "gitea": "No such endpoint. The layer returns a fixed full quota in the shape `--kind quota` checks, so no guard ever sleeps."
+  },
+  "api GET repos/{owner}/{repo}": {
+   "handling": "shim",
+   "gitea": "Same path on Gitea. `permissions.push` has the same name."
+  },
+  "api GET repos/{owner}/{repo}/collaborators/{n}/permission": {
+   "handling": "shim",
+   "gitea": "Same path on Gitea.",
+   "note": "Safety gate, Milestone 5. Gitea answers `none`, `read`, `write`, `admin` or `owner`. `owner` is not in the set the approval check accepts, so it is mapped to `admin`."
+  },
+  "api GET repos/{owner}/{repo}/commits/{n}/check-runs": {
+   "handling": "shim",
+   "gitea": "`GET /repos/{owner}/{repo}/commits/{ref}/status`, reshaped as check runs.",
+   "note": "Gitea Actions results: to verify."
+  },
+  "api GET repos/{owner}/{repo}/issues/{n}": {
+   "handling": "shim",
+   "gitea": "Same path on Gitea. `body` has the same name."
+  },
+  "api GET repos/{owner}/{repo}/issues/{n}/comments": {
+   "handling": "shim",
+   "gitea": "Same path on Gitea. It returns every comment in one answer, so `--paginate --slurp` wraps it as one page.",
+   "note": "Safety gate, Milestone 5. A comment's `user` has no `type` on Gitea: the layer adds `User` or `Bot` from the configured robot logins. Hardest command 4."
+  },
+  "api GET repos/{owner}/{repo}/labels": {
+   "handling": "shim",
+   "gitea": "Same path on Gitea.",
+   "note": "The only caller is `board-migrate`."
+  },
+  "api GET repos/{owner}/{repo}/pulls/{n}": {
+   "handling": "shim",
+   "gitea": "Same path on Gitea. `head.sha` and `body` have the same names."
+  },
+  "api GET repos/{owner}/{repo}/pulls/{n}/files": {
+   "handling": "shim",
+   "gitea": "Same path on Gitea. `filename` has the same name."
+  },
+  "api GET repos/{owner}/{repo}/pulls?head&state": {
+   "handling": "shim",
+   "gitea": "`GET /repos/{owner}/{repo}/pulls/{base}/{head}`, or the list filtered on the head branch.",
+   "note": "Gitea's list has no `head` filter."
+  },
+  "api GET user/repository_invitations": {
+   "handling": "onboarding",
+   "gitea": "No invitations on Gitea: a collaborator is added directly."
+  },
+  "api GET users/{n}": {
+   "handling": "onboarding",
+   "gitea": "Used to find a GitHub node id for the Projects board. Not needed."
+  },
+  "api PATCH repos/{owner}/{repo}/issues/comments/{n}": {
+   "handling": "shim",
+   "gitea": "Same path on Gitea."
+  },
+  "api PATCH repos/{owner}/{repo}/issues/{n}": {
+   "handling": "shim",
+   "gitea": "Same path on Gitea for `state`.",
+   "note": "`state_reason` has no Gitea field and is dropped. Open question 3."
+  },
+  "api PATCH repos/{owner}/{repo}/pulls/{n}": {
+   "handling": "shim",
+   "gitea": "Same path on Gitea. The JSON body on standard input is passed through."
+  },
+  "api PATCH user/repository_invitations/{n}": {
+   "handling": "onboarding",
+   "gitea": "No invitations on Gitea: a collaborator is added directly."
+  },
+  "api POST repos/{owner}/{repo}/issues/{n}/comments": {
+   "handling": "shim",
+   "gitea": "Same path on Gitea."
+  },
+  "api POST repos/{owner}/{repo}/issues/{n}/labels": {
+   "handling": "shim",
+   "gitea": "Same path on Gitea. Label names are accepted."
+  },
+  "api PUT repos/{owner}/{repo}/collaborators/{n}": {
+   "handling": "onboarding",
+   "gitea": "Same path on Gitea. `permission=push` becomes `write`."
+  },
+  "api graphql (query not shown)": {
+   "handling": "docs-only",
+   "gitea": "The layer refuses GraphQL and names `super-board-card.sh` and the REST forms instead.",
+   "note": "The docs name `gh api graphql` without a query: budget notes and forbidden lists."
+  },
+  "api graphql (resolveReviewThread)": {
+   "handling": "native",
+   "gitea": "`POST /repos/{owner}/{repo}/pulls/comments/{id}/resolve`.",
+   "note": "Same call as the mutation below, named without its query."
+  },
+  "api graphql mutation resolveReviewThread{thread}": {
+   "handling": "native",
+   "gitea": "`POST /repos/{owner}/{repo}/pulls/comments/{id}/resolve`. The layer accepts this one mutation by name.",
+   "note": "An instruction to the build and QA lanes. How a lane finds the comment id on Gitea: open question 4."
+  },
+  "api graphql mutation updateProjectV2Collaborators{clientMutationId}": {
+   "handling": "onboarding",
+   "gitea": "Adds the robot to the GitHub Projects board. Not needed: there is no board object."
+  },
+  "api graphql mutation updateProjectV2Field{projectV2Field}": {
+   "handling": "github-only",
+   "gitea": "`board-migrate` sets the columns of a GitHub Projects board. On Gitea that verb creates the status labels instead (Milestone 7) and never reaches this call."
+  },
+  "api graphql mutation updateProjectV2ItemFieldValue{projectV2Item}": {
+   "handling": "native",
+   "gitea": "`super-board-card.sh move`: set the exclusive `status/<Column>` label on the issue.",
+   "note": "Whether adding an exclusive label removes the old one in the same call: open question 1."
+  },
+  "api graphql query node{on Issue{labels}}": {
+   "handling": "github-only",
+   "gitea": "Part of `board-migrate`. Not reached on Gitea."
+  },
+  "api graphql query node{on ProjectV2Item{id updatedAt type fieldValueByName}}": {
+   "handling": "github-only",
+   "gitea": "Part of `board-migrate`. Not reached on Gitea."
+  },
+  "api graphql query node{on ProjectV2SingleSelectField{options}}": {
+   "handling": "github-only",
+   "gitea": "Part of `board-migrate`. Not reached on Gitea."
+  },
+  "api graphql query node{on ProjectV2{items}}": {
+   "handling": "github-only",
+   "gitea": "Part of `board-migrate`. Not reached on Gitea."
+  },
+  "api graphql query rateLimit{limit remaining used resetAt}": {
+   "handling": "github-only",
+   "gitea": "Refused. `super-board-gh-guard.sh` already keeps the REST reading when this call fails."
+  },
+  "api graphql query repositoryOwner{on ProjectV2Owner{projectV2}}": {
+   "handling": "native",
+   "gitea": "`super-board-card.sh ids` and `items`, and the status snapshot: `GET /repos/{owner}/{repo}/issues?type=issues&state=all`, paged, read by status label.",
+   "note": "Three call sites: two in `super-board-card.sh`, one in `super-board-status.py`."
+  },
+  "api graphql query repository{defaultBranchRef pullRequest}": {
+   "handling": "native",
+   "gitea": "`GET /repos/{owner}/{repo}/pulls/{index}` and `GET /repos/{owner}/{repo}` in the approval check. Linked issues come from the closing words in the pull request body.",
+   "note": "Safety gate, Milestone 5. Hardest command 4."
+  },
+  "api graphql query repository{issueOrPullRequest}": {
+   "handling": "native",
+   "gitea": "`super-board-card.sh status` and `item-id`: `GET /repos/{owner}/{repo}/issues/{index}`, read by status label."
+  },
+  "api graphql query repository{issues}": {
+   "handling": "native",
+   "gitea": "`GET /repos/{owner}/{repo}/issues?type=issues`, paged, plus the comments each issue needs, rebuilt into the page shape the read helper checks.",
+   "note": "Dependency graph and issue history. Hardest command 5."
+  },
+  "api graphql query search{pageInfo nodes}": {
+   "handling": "native",
+   "gitea": "`GET /repos/{owner}/{repo}/pulls?state=closed` with reviews and comments.",
+   "note": "The `prs` source of super-collect. Not on the path of a board run and in no milestone yet: until it is built the source reports itself unavailable on Gitea."
+  },
+  "api graphql query viewer{login}": {
+   "handling": "onboarding",
+   "gitea": "`GET /user`.",
+   "note": "A connection check in `onboard.md`."
+  },
+  "project": {
+   "handling": "docs-only",
+   "gitea": "Nothing to build.",
+   "note": "Names the command family."
+  },
+  "project create": {
+   "handling": "onboarding",
+   "gitea": "No board to create. Onboarding creates the seven status labels instead (Milestone 7)."
+  },
+  "project field-list": {
+   "handling": "labels",
+   "gitea": "A Status field whose options are the seven status labels, in the shape `--kind fields` checks."
+  },
+  "project item-add": {
+   "handling": "labels",
+   "gitea": "Gives the issue `status/Backlog` when it has no status label, and prints an item id."
+  },
+  "project item-create": {
+   "handling": "docs-only",
+   "gitea": "Nothing to build.",
+   "note": "Listed in `status.md` as a command the status verb must never run."
+  },
+  "project item-delete": {
+   "handling": "docs-only",
+   "gitea": "Nothing to build.",
+   "note": "Listed in `status.md` as a command the status verb must never run."
+  },
+  "project item-edit": {
+   "handling": "labels",
+   "gitea": "Sets the status label that the option id names.",
+   "note": "Item, field and option ids are made up by the layer and must stay stable between calls."
+  },
+  "project item-list": {
+   "handling": "labels",
+   "gitea": "Issues with their status label, in the shape `--kind items` checks.",
+   "note": "The docs tell agents to prefer `super-board-card.sh items`."
+  },
+  "project list": {
+   "handling": "labels",
+   "gitea": "One board per repo, in the shape `--kind projects` checks."
+  },
+  "project view": {
+   "handling": "labels",
+   "gitea": "The one board and its made-up id, in the shape `--kind project` checks."
+  }
+ }
+}
