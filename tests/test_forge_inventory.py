@@ -384,6 +384,15 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(self.run_tool('--write').returncode, 0)
         self.assertIn('A later hand-written section.', doc.read_text())
 
+    def test_live_check_note_is_shown_with_the_answer(self):
+        self.answers.write_text(json.dumps({'answers': {'pr view': {
+            'handling': 'shim', 'gitea': 'GET pulls/{index}', 'live': 'Read back on a running Gitea.'}}}))
+        self.assertEqual(self.run_tool('--write').returncode, 0)
+        text = (self.root / 'docs/fork/forge-inventory.md').read_text()
+        self.assertIn('| shim | GET pulls/{index} **Live:** Read back on a running Gitea. |', text)
+        data = json.loads((self.root / 'docs/fork/forge-inventory.json').read_text())
+        self.assertEqual(data['commands'][0]['live'], 'Read back on a running Gitea.')
+
     def test_new_command_without_an_answer_fails(self):
         (self.root / 'scripts/y.sh').write_text('gh pr merge "$PR" --squash\n')
         result = self.run_tool('--write')

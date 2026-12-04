@@ -3,7 +3,8 @@
 
 Scans scripts/, hooks/, workflows/ and skills/, then writes
 docs/fork/forge-inventory.json and the generated block of docs/fork/forge-inventory.md.
-The Gitea answer for each command is hand-written in fork-tools/forge-answers.json.
+The Gitea answer for each command is hand-written in fork-tools/forge-answers.json:
+"gitea" and "note" say what the layer does, "live" says what a running Gitea showed.
 Python 3.9+ standard library only. No network, no gh.
 
   python3 fork-tools/forge-inventory.py --write   regenerate both files
@@ -977,7 +978,7 @@ def assemble(scan, files, answers, version):
     for name in sorted(commands, key=lambda n: (order.index(commands[n]['group']), n)):
         c = commands[name]
         c.update({k: sorted(c[k]) for k in ('flags', 'json', 'kinds')})
-        c.update({k: known.get(name, {}).get(k) for k in ('handling', 'gitea', 'note')})
+        c.update({k: known.get(name, {}).get(k) for k in ('handling', 'gitea', 'note', 'live')})
         rows.append(c)
     counts = {g: {ctx: sum(1 for s in sites if s['group'] == g and s['context'] == ctx) for ctx, _ in CONTEXTS}
               for g in order}
@@ -1057,6 +1058,7 @@ def render(data, answers):
             if c['group'] != group:
                 continue
             answer = cell(c['gitea'] or '') + (f" {cell(c['note'])}" if c['note'] else '')
+            answer += f" **Live:** {cell(c['live'])}" if c['live'] else ''
             out.append(f"| {name(c['command'])} | {c['exec']} / {c['text']} / {c['doc']} | {'yes' if c['writes'] else 'no'} | "
                        f"{cell(' '.join(c['flags']))} | {cell(' '.join(c['json']))} | {c['handling'] or '**missing**'} | {answer} |")
         out.append('')

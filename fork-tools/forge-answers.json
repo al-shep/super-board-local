@@ -1,5 +1,5 @@
 {
- "about": "Hand-written. The Gitea answer for every gh command in docs/fork/forge-inventory.md, keyed by the command as the inventory names it. Checked against the Gitea v1.27.3 API description (templates/swagger/v1_json.tmpl at tag v1.27.3). fork-tools/forge-inventory.py --check fails when a command has no entry here.",
+ "about": "Hand-written. The Gitea answer for every gh command in docs/fork/forge-inventory.md, keyed by the command as the inventory names it. \"gitea\" and \"note\" were checked against the Gitea v1.27.3 API description (templates/swagger/v1_json.tmpl at tag v1.27.3). \"live\" is what a throwaway Gitea 1.27.3 showed on 2026-12-03. fork-tools/forge-inventory.py --check fails when a command has no entry here.",
  "handling": {
   "shim": "The gh-compatible command answers it from Gitea's REST API in gh's output shape. Reads are built in Milestone 3, writes in Milestone 4, the merge and approval reads in Milestone 5.",
   "labels": "The gh-compatible command answers it from the status labels, acting as one board with one Status field. Gitea 1.27.3 has no board API.",
@@ -42,7 +42,8 @@
   "auth status": {
    "handling": "shim",
    "gitea": "`GET /user` with the token.",
-   "note": "Lane docs ask agents to confirm it works, so it must answer."
+   "note": "Lane docs ask agents to confirm it works, so it must answer.",
+   "live": "Answers with the account of the token, for a person and for a bot-type account."
   },
   "auth switch": {
    "handling": "onboarding",
@@ -56,7 +57,8 @@
   "issue close": {
    "handling": "shim",
    "gitea": "`PATCH /repos/{owner}/{repo}/issues/{index}` with `state: closed`.",
-   "note": "`--reason` has no Gitea field and is dropped. Open question 3."
+   "note": "`--reason` has no Gitea field and is dropped. Open question 3.",
+   "live": "A `state_reason` in the body is accepted and ignored. The answer has no such field."
   },
   "issue comment": {
    "handling": "shim",
@@ -64,7 +66,8 @@
   },
   "issue create": {
    "handling": "shim",
-   "gitea": "`POST /repos/{owner}/{repo}/issues`. Label names are turned into ids first (`GET /repos/{owner}/{repo}/labels`). Prints the issue URL as gh does."
+   "gitea": "`POST /repos/{owner}/{repo}/issues`. Label names are turned into ids first (`GET /repos/{owner}/{repo}/labels`). Prints the issue URL as gh does.",
+   "live": "A label name in the body is refused (HTTP 422), so the lookup is needed."
   },
   "issue delete": {
    "handling": "docs-only",
@@ -74,21 +77,25 @@
   "issue edit": {
    "handling": "shim",
    "gitea": "Assignees: `POST` and `DELETE /repos/{owner}/{repo}/issues/{index}/assignees`. Labels: `POST /repos/{owner}/{repo}/issues/{index}/labels` by name, `DELETE /repos/{owner}/{repo}/issues/{index}/labels/{id}` by id after a lookup.",
-   "note": "The claim lock is `--add-assignee`. Hardest command 3."
+   "note": "The claim lock is `--add-assignee` followed by a read-back.",
+   "live": "Two accounts that add themselves both end up assigned, so the read-back decides, as on GitHub. A label name is accepted when adding. When removing it answers HTTP 404: the id is needed."
   },
   "issue list": {
    "handling": "shim",
    "gitea": "`GET /repos/{owner}/{repo}/issues?type=issues` with `state`, `labels`, `assigned_by`, paged with `page` and `limit`.",
-   "note": "`stateReason` has no Gitea field: returned as null. Open question 3."
+   "note": "`stateReason` has no Gitea field: returned as null. Open question 3.",
+   "live": "Without `type=issues` the list includes pull requests. `labels`, `assigned_by`, `state`, `limit` and `page` work. `X-Total-Count` gives the total."
   },
   "issue view": {
    "handling": "shim",
    "gitea": "`GET /repos/{owner}/{repo}/issues/{index}`, plus `GET /repos/{owner}/{repo}/issues/{index}/comments` when `comments` is asked for.",
-   "note": "State is upper-cased to `OPEN` or `CLOSED` as gh prints it."
+   "note": "State is upper-cased to `OPEN` or `CLOSED` as gh prints it.",
+   "live": "An issue has no `state_reason`. Its `comments` field is a count, so the bodies need the second call."
   },
   "label create": {
    "handling": "shim",
-   "gitea": "`POST /repos/{owner}/{repo}/labels`. `--force` becomes `PATCH /repos/{owner}/{repo}/labels/{id}` when the label exists."
+   "gitea": "A lookup by name first. Then `POST /repos/{owner}/{repo}/labels` when the label is new, or `PATCH /repos/{owner}/{repo}/labels/{id}` when it exists and `--force` is given.",
+   "live": "Gitea accepts a second label with the same name (HTTP 201), so the lookup is needed every time. The colour is accepted with or without `#`."
   },
   "label delete": {
    "handling": "docs-only",
@@ -102,7 +109,8 @@
   },
   "label list": {
    "handling": "shim",
-   "gitea": "`GET /repos/{owner}/{repo}/labels`."
+   "gitea": "`GET /repos/{owner}/{repo}/labels`.",
+   "live": "Each label carries its `exclusive` flag."
   },
   "pr": {
    "handling": "docs-only",
@@ -112,46 +120,55 @@
   "pr checks": {
    "handling": "shim",
    "gitea": "`GET /repos/{owner}/{repo}/commits/{ref}/status` for the head commit.",
-   "note": "Only in the permission list in `run-workflow.md`. Gitea Actions results: to verify."
+   "note": "Only in the permission list in `run-workflow.md`. Gitea Actions results: to verify.",
+   "live": "With no checks the combined state is `pending`. One `success` status makes it `success`."
   },
   "pr comment": {
    "handling": "shim",
-   "gitea": "`POST /repos/{owner}/{repo}/issues/{index}/comments`. A pull request is an issue on Gitea too."
+   "gitea": "`POST /repos/{owner}/{repo}/issues/{index}/comments`. A pull request is an issue on Gitea too.",
+   "live": "A comment posted through the issue path lands on the pull request (HTTP 201)."
   },
   "pr create": {
    "handling": "shim",
-   "gitea": "`POST /repos/{owner}/{repo}/pulls`. Label names are turned into ids first.",
-   "note": "`--draft`: the create and edit bodies have no draft field in 1.27.3. Open question 2."
+   "gitea": "`POST /repos/{owner}/{repo}/pulls`. Label names are turned into ids first. `--draft` becomes a `WIP: ` title prefix.",
+   "note": "The layer must hide the prefix again when it reports the title. The prefixes are a server setting, so the layer reads `draft` back.",
+   "live": "`draft` in the body is ignored. A title that starts with `WIP:` or `[WIP]`, in any letter case, reads back as `draft: true`. `Draft:` does not. A label name is refused (HTTP 422)."
   },
   "pr diff": {
    "handling": "shim",
    "gitea": "`GET /repos/{owner}/{repo}/pulls/{index}.diff`.",
-   "note": "The read helper checks this diff against the counts from `pr view`. Hardest command 2."
+   "note": "The read helper checks this diff against the counts from `pr view`. Hardest command 2.",
+   "live": "The read helper's own check accepted Gitea's diff against Gitea's counts for an edit, a rename, a rename with edits, a deletion, binary files, a mode change, an empty file, 65 and 122 files, a 3,000-line file and a 12,000-character line."
   },
   "pr edit": {
    "handling": "shim",
    "gitea": "`PATCH /repos/{owner}/{repo}/pulls/{index}` for title, body and labels.",
-   "note": "Only in the permission list and a forbidden list. The pack edits bodies through `super-board-pr-body.sh`."
+   "note": "Only in the permission list and a forbidden list. The pack edits bodies through `super-board-pr-body.sh`.",
+   "live": "Title and body changes work. The answer is HTTP 201."
   },
   "pr list": {
    "handling": "shim",
    "gitea": "`GET /repos/{owner}/{repo}/pulls?state=`. `merged` is `closed` filtered on `merged`. `files` costs one `GET /repos/{owner}/{repo}/pulls/{index}/files` per pull request.",
-   "note": "`--search` uses GitHub search words. Only the two forms in the docs are answered, by filtering. Open question 5."
+   "note": "`--search` uses GitHub search words. Only the two forms in the docs are answered, by filtering. Open question 5.",
+   "live": "`state=closed` returns merged and unmerged pull requests, each with `merged`. `GET /repos/{owner}/{repo}/issues?type=pulls&q=<word>` finds a word in the title or the body."
   },
   "pr merge": {
    "handling": "shim",
    "gitea": "`POST /repos/{owner}/{repo}/pulls/{index}/merge` with `do: squash`, `head_commit_id`, `delete_branch_after_merge`, `merge_title_field`, `merge_message_field`.",
-   "note": "Safety gate, Milestone 5. `--auto` is refused. Hardest command 1."
+   "note": "Safety gate, Milestone 5. `--auto` is refused. Hardest command 1.",
+   "live": "A wrong `head_commit_id` answers HTTP 409 `head out of date` and merges nothing. A refusal answers HTTP 405 with its reason: not enough approvals, work in progress, user not allowed, already merged. `Please try again later` is also HTTP 405 and means Gitea is still checking the pull request. After a merge the pull request reads back `merged: true` with a 40-character `merge_commit_sha`, the subject on `main` is the one passed in, and the head branch is gone."
   },
   "pr ready": {
    "handling": "shim",
-   "gitea": "`PATCH /repos/{owner}/{repo}/pulls/{index}` to clear the draft mark.",
-   "note": "How the draft mark is set and cleared through the API: open question 2."
+   "gitea": "`PATCH /repos/{owner}/{repo}/pulls/{index}` with the title minus its `WIP: ` prefix.",
+   "note": "The draft state lives in the title.",
+   "live": "Removing the prefix flips `draft` to false. Sending `draft` in the body does nothing."
   },
   "pr view": {
    "handling": "shim",
    "gitea": "`GET /repos/{owner}/{repo}/pulls/{index}`, plus `/files` and the issue comments when asked for.",
-   "note": "Field names differ: `headRefOid` is `head.sha`, `mergeCommit.oid` is `merge_commit_sha`, `changedFiles` is `changed_files`, `files[].path` is `filename`. State is `MERGED` when `merged` is true."
+   "note": "Field names differ: `headRefOid` is `head.sha`, `mergeCommit.oid` is `merge_commit_sha`, `changedFiles` is `changed_files`, `files[].path` is `filename`. State is `MERGED` when `merged` is true.",
+   "live": "The counts are there as soon as the pull request exists. `merge_commit_sha` is null until the merge. The file list comes 30 to a page, 50 at most."
   },
   "release create": {
    "handling": "docs-only",
@@ -175,7 +192,8 @@
   "repo view": {
    "handling": "shim",
    "gitea": "`GET /repos/{owner}/{repo}`. `nameWithOwner` is `full_name`, `defaultBranchRef.name` is `default_branch`.",
-   "note": "The repo comes from the board config, else from the git remote."
+   "note": "The repo comes from the board config, else from the git remote.",
+   "live": "`full_name`, `default_branch`, `owner.login` and `permissions.push` are all there."
   },
   "api": {
    "handling": "docs-only",
@@ -184,61 +202,75 @@
   },
   "api DELETE repos/{owner}/{repo}/issues/{n}/assignees": {
    "handling": "shim",
-   "gitea": "Same path on Gitea. Body `{\"assignees\": [...]}`."
+   "gitea": "Same path on Gitea. Body `{\"assignees\": [...]}`.",
+   "live": "Answers HTTP 200 with the assignees that remain."
   },
   "api DELETE repos/{owner}/{repo}/issues/{n}/labels/{n}": {
    "handling": "shim",
    "gitea": "`DELETE /repos/{owner}/{repo}/issues/{index}/labels/{id}`.",
-   "note": "Gitea takes the label id here, the docs pass the name: looked up first."
+   "note": "Gitea takes the label id here, the docs pass the name: looked up first.",
+   "live": "A name answers HTTP 404. The id answers HTTP 204."
   },
   "api GET rate_limit": {
    "handling": "github-only",
-   "gitea": "No such endpoint. The layer returns a fixed full quota in the shape `--kind quota` checks, so no guard ever sleeps."
+   "gitea": "No such endpoint. The layer answers in the shape `--kind quota` checks.",
+   "note": "\"Fork Architecture\" asks for a polite fixed pause on Gitea. Where that pause lives is decided in Milestone 3.",
+   "live": "`GET /rate_limit` answers HTTP 404."
   },
   "api GET repos/{owner}/{repo}": {
    "handling": "shim",
-   "gitea": "Same path on Gitea. `permissions.push` has the same name."
+   "gitea": "Same path on Gitea. `permissions.push` has the same name.",
+   "live": "`permissions.push` is true for a write collaborator."
   },
   "api GET repos/{owner}/{repo}/collaborators/{n}/permission": {
    "handling": "shim",
-   "gitea": "Same path on Gitea.",
-   "note": "Safety gate, Milestone 5. Gitea answers `none`, `read`, `write`, `admin` or `owner`. `owner` is not in the set the approval check accepts, so it is mapped to `admin`."
+   "gitea": "Same path on Gitea, but only the owner, a repo admin or a site admin may ask about another account.",
+   "note": "Safety gate, Milestone 5. The robot must not be a repo admin, so its token cannot ask about the person who approved. Open question 11. Gitea can also answer `owner`, which the approval check does not accept: mapped to `admin`.",
+   "live": "Answers seen: `owner`, `admin`, `write`, `read`, `none`. A write collaborator who asks about another account gets HTTP 403. In both test repos `GET /repos/{owner}/{repo}/assignees` listed exactly the accounts with write access or more, and a write collaborator may read it."
   },
   "api GET repos/{owner}/{repo}/commits/{n}/check-runs": {
    "handling": "shim",
    "gitea": "`GET /repos/{owner}/{repo}/commits/{ref}/status`, reshaped as check runs.",
-   "note": "Gitea Actions results: to verify."
+   "note": "Gitea Actions results: to verify.",
+   "live": "The GitHub path answers HTTP 404. `GET /repos/{owner}/{repo}/commits/{sha}/status` works."
   },
   "api GET repos/{owner}/{repo}/issues/{n}": {
    "handling": "shim",
-   "gitea": "Same path on Gitea. `body` has the same name."
+   "gitea": "Same path on Gitea. `body` has the same name.",
+   "live": "Answers for an issue number and for a pull request number. A pull request's answer carries a `pull_request` object with `merged` and `draft`. `comments` is a count. There is no `state_reason`."
   },
   "api GET repos/{owner}/{repo}/issues/{n}/comments": {
    "handling": "shim",
    "gitea": "Same path on Gitea. It returns every comment in one answer, so `--paginate --slurp` wraps it as one page.",
-   "note": "Safety gate, Milestone 5. A comment's `user` has no `type` on Gitea: the layer adds `User` or `Bot` from the configured robot logins. Hardest command 4."
+   "note": "Safety gate, Milestone 5. A comment's `user` has no `type` on Gitea: the layer adds `User` or `Bot` from the configured robot logins. Hardest command 4.",
+   "live": "All 60 comments of a test issue came back in one answer. `limit` and `page` were ignored. `created_at` equals `updated_at` until the body is edited. A reaction does not change `updated_at`. `user` has no `type`, also for a bot-type account."
   },
   "api GET repos/{owner}/{repo}/labels": {
    "handling": "shim",
    "gitea": "Same path on Gitea.",
-   "note": "The only caller is `board-migrate`."
+   "note": "The only caller is `board-migrate`.",
+   "live": "All 10 labels of the test repo came back in one answer. `limit=3` returned 3, with `X-Total-Count: 10` and no `Link` header."
   },
   "api GET repos/{owner}/{repo}/pulls/{n}": {
    "handling": "shim",
-   "gitea": "Same path on Gitea. `head.sha` and `body` have the same names."
+   "gitea": "Same path on Gitea. `head.sha` and `body` have the same names.",
+   "live": "`head.sha`, `head.ref`, `base.ref`, `body` and `draft` are there."
   },
   "api GET repos/{owner}/{repo}/pulls/{n}/files": {
    "handling": "shim",
-   "gitea": "Same path on Gitea. `filename` has the same name."
+   "gitea": "Same path on Gitea. `filename` has the same name.",
+   "live": "30 files to a page, 50 at most even when more are asked for. `X-Total-Count` gives the total. A 122-file pull request listed all 122."
   },
   "api GET repos/{owner}/{repo}/pulls?head&state": {
    "handling": "shim",
    "gitea": "`GET /repos/{owner}/{repo}/pulls/{base}/{head}`, or the list filtered on the head branch.",
-   "note": "Gitea's list has no `head` filter."
+   "note": "Gitea's list has no `head` filter.",
+   "live": "Gitea ignores `head` and answers with every pull request, so the call must not be passed through. `GET /repos/{owner}/{repo}/pulls/main/<branch>` found the right one."
   },
   "api GET user/repository_invitations": {
    "handling": "onboarding",
-   "gitea": "No invitations on Gitea: a collaborator is added directly."
+   "gitea": "No invitations on Gitea: a collaborator is added directly.",
+   "live": "Answers HTTP 404."
   },
   "api GET users/{n}": {
    "handling": "onboarding",
@@ -246,16 +278,19 @@
   },
   "api PATCH repos/{owner}/{repo}/issues/comments/{n}": {
    "handling": "shim",
-   "gitea": "Same path on Gitea."
+   "gitea": "Same path on Gitea.",
+   "live": "Works. `updated_at` moves."
   },
   "api PATCH repos/{owner}/{repo}/issues/{n}": {
    "handling": "shim",
    "gitea": "Same path on Gitea for `state`.",
-   "note": "`state_reason` has no Gitea field and is dropped. Open question 3."
+   "note": "`state_reason` has no Gitea field and is dropped. Open question 3.",
+   "live": "Answers HTTP 201. `state_reason` is ignored."
   },
   "api PATCH repos/{owner}/{repo}/pulls/{n}": {
    "handling": "shim",
-   "gitea": "Same path on Gitea. The JSON body on standard input is passed through."
+   "gitea": "Same path on Gitea. The JSON body on standard input is passed through.",
+   "live": "Answers HTTP 201."
   },
   "api PATCH user/repository_invitations/{n}": {
    "handling": "onboarding",
@@ -263,20 +298,24 @@
   },
   "api POST repos/{owner}/{repo}/issues/{n}/comments": {
    "handling": "shim",
-   "gitea": "Same path on Gitea."
+   "gitea": "Same path on Gitea.",
+   "live": "Answers HTTP 201."
   },
   "api POST repos/{owner}/{repo}/issues/{n}/labels": {
    "handling": "shim",
-   "gitea": "Same path on Gitea. Label names are accepted."
+   "gitea": "Same path on Gitea. Label names are accepted.",
+   "live": "Names are accepted. Adding an exclusive label removes the other label in its scope."
   },
   "api PUT repos/{owner}/{repo}/collaborators/{n}": {
    "handling": "onboarding",
-   "gitea": "Same path on Gitea. `permission=push` becomes `write`."
+   "gitea": "Same path on Gitea. `permission=push` must become `write`.",
+   "live": "`push` is refused (HTTP 500, `Invalid access mode`). `write` answers HTTP 204."
   },
   "api graphql (query not shown)": {
    "handling": "docs-only",
    "gitea": "The layer refuses GraphQL and names `super-board-card.sh` and the REST forms instead.",
-   "note": "The docs name `gh api graphql` without a query: budget notes and forbidden lists."
+   "note": "The docs name `gh api graphql` without a query: budget notes and forbidden lists.",
+   "live": "Gitea has no GraphQL endpoint: `/api/graphql` answers HTTP 405 and `/api/v1/graphql` HTTP 404."
   },
   "api graphql (resolveReviewThread)": {
    "handling": "native",
@@ -286,7 +325,8 @@
   "api graphql mutation resolveReviewThread{thread}": {
    "handling": "native",
    "gitea": "`POST /repos/{owner}/{repo}/pulls/comments/{id}/resolve`. The layer accepts this one mutation by name.",
-   "note": "An instruction to the build and QA lanes. How a lane finds the comment id on Gitea: open question 4."
+   "note": "An instruction to the build and QA lanes. The id to pass is the review comment's id.",
+   "live": "Resolving answers HTTP 204 and sets the comment's `resolver`. An unresolved thread is a review comment whose `resolver` is null. There is no single list: read `pulls/{index}/reviews`, then each review's `comments`."
   },
   "api graphql mutation updateProjectV2Collaborators{clientMutationId}": {
    "handling": "onboarding",
@@ -299,7 +339,8 @@
   "api graphql mutation updateProjectV2ItemFieldValue{projectV2Item}": {
    "handling": "native",
    "gitea": "`super-board-card.sh move`: set the exclusive `status/<Column>` label on the issue.",
-   "note": "Whether adding an exclusive label removes the old one in the same call: open question 1."
+   "note": "The status labels must be created with the exclusive flag.",
+   "live": "Adding an exclusive `status/*` label, by name or by id, removes the previous one in the same call. Without the exclusive flag both labels stay."
   },
   "api graphql query node{on Issue{labels}}": {
    "handling": "github-only",
@@ -324,21 +365,25 @@
   "api graphql query repositoryOwner{on ProjectV2Owner{projectV2}}": {
    "handling": "native",
    "gitea": "`super-board-card.sh ids` and `items`, and the status snapshot: `GET /repos/{owner}/{repo}/issues?type=issues&state=all`, paged, read by status label.",
-   "note": "Three call sites: two in `super-board-card.sh`, one in `super-board-status.py`."
+   "note": "Three call sites: two in `super-board-card.sh`, one in `super-board-status.py`.",
+   "live": "`GET /repos/{owner}/{repo}/projects` answers HTTP 404: there is no board API. The issue list pages with `limit` and `page`."
   },
   "api graphql query repository{defaultBranchRef pullRequest}": {
    "handling": "native",
-   "gitea": "`GET /repos/{owner}/{repo}/pulls/{index}` and `GET /repos/{owner}/{repo}` in the approval check. Linked issues come from the closing words in the pull request body.",
-   "note": "Safety gate, Milestone 5. Hardest command 4."
+   "gitea": "`GET /repos/{owner}/{repo}/pulls/{index}` and `GET /repos/{owner}/{repo}` in the approval check. Linked issues: the closing words in the pull request body name the candidates, and each one is confirmed on that issue's timeline.",
+   "note": "Safety gate, Milestone 5. Hardest command 4.",
+   "live": "All nine closing words (`close`, `closes`, `closed`, `fix`, `fixes`, `fixed`, `resolve`, `resolves`, `resolved`) put a `pull_ref` entry with `ref_action: closes` on the issue's timeline as soon as the pull request exists. `refs` and `see` give `ref_action: none`. The merge then closes the issue."
   },
   "api graphql query repository{issueOrPullRequest}": {
    "handling": "native",
-   "gitea": "`super-board-card.sh status` and `item-id`: `GET /repos/{owner}/{repo}/issues/{index}`, read by status label."
+   "gitea": "`super-board-card.sh status` and `item-id`: `GET /repos/{owner}/{repo}/issues/{index}`, read by status label.",
+   "live": "The issue path also answers for a pull request number, with a `pull_request` object."
   },
   "api graphql query repository{issues}": {
    "handling": "native",
    "gitea": "`GET /repos/{owner}/{repo}/issues?type=issues`, paged, plus the comments each issue needs, rebuilt into the page shape the read helper checks.",
-   "note": "Dependency graph and issue history. Hardest command 5."
+   "note": "Dependency graph and issue history. Next hardest after the five.",
+   "live": "A repo-wide comment list exists too (`GET /repos/{owner}/{repo}/issues/comments`), 30 to a page with `X-Total-Count`."
   },
   "api graphql query search{pageInfo nodes}": {
    "handling": "native",

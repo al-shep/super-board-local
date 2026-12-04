@@ -1,9 +1,9 @@
 # Forge inventory
 
-*Every `gh` command the pack runs or tells an agent to run, with the Gitea answer for each. This is Milestone 1 of the "Build Plan". Measured on upstream 3.3.0 (commit d0b7d5a). Gitea answers were checked against the Gitea v1.27.3 API description. Items marked "to verify" have not been tested.*
+*Every `gh` command the pack runs or tells an agent to run, with the Gitea answer for each. This is Milestone 1 of the "Build Plan". Measured on upstream 3.3.0 (commit d0b7d5a). Gitea answers were checked against the Gitea v1.27.3 API description, and on December 3, 2026 against a running Gitea 1.27.3. Items marked "to verify" have not been tested.*
 
 - Everything below the marker line near the middle of this file is generated. Regenerate it with `python3 fork-tools/forge-inventory.py --write`.
-- The Gitea answer for each command is hand-written in `fork-tools/forge-answers.json`.
+- The Gitea answer for each command is hand-written in `fork-tools/forge-answers.json`. A "Live:" part says what the running Gitea showed.
 - The machine-readable copy is `docs/fork/forge-inventory.json`.
 
 ## Design note
@@ -17,11 +17,50 @@ Why:
 - **The other 209 call sites are text:** 14 in prompts and 195 in skill docs. They add 45 commands. 25 of those need nothing built (GitHub sign-in steps, family names, forbidden examples). 18 are ordinary commands the layer answers. 2 are one GraphQL mutation for review threads.
 - **Nothing was found that the layer cannot express.** Every Gitea endpoint named in the answers below is in the 1.27.3 API description.
 
+The live check on December 3, 2026 did not change that. It confirmed the answers it could test and corrected two. One of the two is a new problem for Milestone 5: who may read a permission. See "What the live check showed".
+
 Three things differ from what "Fork Architecture" expected. None breaks the design. Each one moves some work.
 
 1. **More files use GraphQL than the five it lists.** 16 call sites in 8 files. `super-board-deps.sh` and `super-board-status.py` need a Gitea path as well, and later `collect_prs.py` in super-collect. `super-board-setup.py` has six, all in `board-migrate`, which works on a GitHub Projects board. On Gitea that verb creates the status labels instead (Milestone 7). The two rate-limit scripts need no Gitea path: the layer answers `gh api rate_limit` with a fixed quota, and `super-board-gh-guard.sh` already keeps that answer when its GraphQL reading fails.
 2. **Two thirds of the pack's calls are indirect.** Only 30 of the 92 are a plain `gh ...` command. 38 go through `super-board-github-read.py --kind <shape> -- <args>` and 24 through wrapper functions. The read helper still runs `gh` itself, so a `gh` placed first on `PATH` catches them all. But the helper checks the shape of every answer, and at least 19 of its 27 shapes are in use. So the layer's real contract is "these commands, in exactly these shapes". The shapes are in `validate()` in `scripts/super-board-github-read.py`.
 3. **`--jq` is part of the contract.** 17 distinct filters are in use. `gh` has jq built in, so the layer must run each filter itself. `jq` is already a required tool, so the layer pipes its answer through it. No new dependency. To verify: that jq 1.7 and gh's built-in jq agree on these filters.
+
+## What the live check showed
+
+*Run on December 3, 2026 against a throwaway Gitea 1.27.3: the official release binary with its checksum verified, a SQLite database, invented accounts and repos, 127.0.0.1 only. Each fact is also in the "Live:" part of the answer it belongs to.*
+
+Confirmed:
+
+- **Paths.** All 14 REST paths that the answers call "the same" answer on Gitea.
+- **The pinned merge.** A wrong head commit answers HTTP 409 and merges nothing. An approved, pinned squash merge works. It reads back as merged, with the subject the caller passed and the head branch deleted.
+- **The evidence pair.** The read helper's own check accepted Gitea's diff against Gitea's counts in every case tried, up to 122 files, a 3,000-line file and a 12,000-character line.
+- **Exclusive labels.** Adding a `status/*` label removes the previous one in the same call. Open question 1 is answered.
+- **Drafts.** A `WIP:` or `[WIP]` title prefix is the draft switch. Open question 2 is answered.
+- **Comments.** One answer held all 60 comments of a test issue. An untouched comment keeps `updated_at` equal to `created_at`. Open question 7 is answered.
+- **Closing words.** Gitea's nine closing words are the same as GitHub's, and the issue timeline records the link. Open question 6 is answered in part.
+- **Review threads.** Resolving works, and an unresolved thread can be found. Open question 4 is answered.
+
+Corrected:
+
+- **Reading a permission.** A write collaborator may ask only about itself. So the robot's token cannot check the person who approved. Open question 11.
+- **Creating a label.** Gitea accepts two labels with the same name. The layer must look the name up first.
+- **The rate limit answer** (found on re-reading "Fork Architecture", not by the live check). It said no guard ever sleeps. "Fork Architecture" asks for a polite fixed pause. The answer now leaves that to Milestone 3.
+- **Two cross-references** (found on re-reading). The answers for `gh issue edit` and for the open-issues query named the wrong "hardest command".
+
+New:
+
+- **A second robot can approve.** With one required approval and no whitelist, a second robot account with write access approved the first robot's pull request, and the merge went through. An approvals whitelist that names only people stopped it. Open question 12.
+- **Bot accounts.** Gitea 1.27.3 can create an account of type "bot". It has no password and is absent from user search and from the admin's user list. The API shows no difference between a bot and a person. Open question 13.
+- **"Please try again later".** Gitea answers a merge with HTTP 405 and this text while it is still checking the pull request. The layer must wait and ask again, not report a refusal.
+- **Own approval.** Gitea refuses an approval of one's own pull request (HTTP 422). A read-only account's approval does not count.
+- **Direct push.** A push to the protected `main` by a write collaborator is refused.
+
+Not tested:
+
+- Whether `jq` and `gh`'s built-in jq agree. `jq` 1.7 compiles all 17 filters.
+- CODEOWNERS, Gitea Actions results and required status checks.
+- Repos owned by an organisation, and team permissions. Every test used a repo owned by one account.
+- Anything on GitHub. The session never ran a real `gh` call.
 
 ## Gitea answer by group
 
@@ -54,24 +93,29 @@ Three things differ from what "Fork Architecture" expected. None breaks the desi
 1. **The pinned merge.** `gh pr merge <PR> --squash --delete-branch --match-head-commit <sha>` in `scripts/super-board-merge-gate.sh`.
    - Gitea: `POST /repos/{owner}/{repo}/pulls/{index}/merge` with `do: squash`, `head_commit_id` and `delete_branch_after_merge`.
    - The gate trusts only the exit status, then reads the pull request back. So the layer must exit non-zero unless Gitea confirmed the merge, and must report the squash commit as `mergeCommit.oid`.
-   - To verify: what Gitea answers when `head_commit_id` does not match, and when branch protection refuses. The API description lists 403, 404, 405, 409 and 423 without saying which is which.
+   - Checked live: a wrong `head_commit_id` answers HTTP 409 `head out of date`. A refusal answers HTTP 405 with its reason. `Please try again later` is also HTTP 405 and only means Gitea is still checking.
    - Milestone 5. Own pull request, both founders.
 2. **The evidence pair.** `gh pr view <PR> --json files,labels,body,additions,deletions,changedFiles`, then `gh pr diff <PR>`.
    - The read helper counts the files and the added and removed lines in the diff and compares them with the first answer. A mismatch halts the run.
    - Gitea: three endpoints (`pulls/{index}`, `pulls/{index}/files`, `pulls/{index}.diff`) that must agree line for line, including renames, binary files and file lists longer than one page.
    - The layer must not compute the counts from the diff. That would make the check compare the diff with itself.
-   - Milestone 3, with a recorded fixture for each of those cases. If Gitea's own numbers disagree with its own diff, that is a founder decision.
+   - Checked live: the read helper's own check accepted every case tried, including renames, binary files, 122 files and a 12,000-character line.
+   - Milestone 3, with a recorded fixture for each of those cases. If Gitea's own numbers ever disagree with its own diff, that is a founder decision.
 3. **Draft pull requests.** `gh pr create --draft` and `gh pr ready <PR>`, in the lane docs.
    - In 1.27.3 a pull request has a `draft` field when read. The create and edit bodies have none.
-   - To verify: that Gitea marks a draft by a title prefix, and that the prefix never reaches the squash commit subject. The gate passes the subject itself, which should keep it out.
+   - Checked live: the draft switch is a `WIP:` or `[WIP]` title prefix. `draft` in a body is ignored. A draft cannot be merged (HTTP 405).
+   - So the prefix is gone from the title before any merge. Checked live: when the caller passes a subject, as the gate's `--subject` does, the squash commit carries exactly that subject.
+   - The layer must add the prefix on the way in and hide it on the way out, so the pack never sees it.
    - Milestone 4.
 4. **The approval reads.** Three calls in `scripts/super-board-approval.py`: a GraphQL snapshot of the pull request with its linked issues, the comments, and the collaborator permission.
    - Linked issues: Gitea has no such field. Proposal: read the closing words in the pull request body, with the parser upstream already uses for pull requests into a non-default branch.
    - Comments: a Gitea user has no account type, and the check needs `User` or `Bot`.
    - Permission: Gitea can answer `owner`, which the check does not accept.
+   - Checked live: comments and closing words behave as hoped. The permission read does not: with the robot's token Gitea answers HTTP 403 for any account but the robot's own. Open question 11.
    - Each of these changes what an approval means. Milestone 5. Own pull request, both founders.
 5. **The board.** Four GraphQL call sites in `scripts/super-board-card.sh` (`move`, `status`, `item-id`, `ids`, `items`), and 21 `gh project` call sites that must see the same board.
    - `labels` mode: a column is the issue's `status/<Column>` label.
+   - Checked live: adding an exclusive status label removes the previous one in the same call. The labels must be created with the exclusive flag.
    - The ids the layer makes up for the board, the field, the options and the items must be stable, because scripts read an id in one call and pass it to the next.
    - `items` must return every card and say how many there are. The read helper checks the count.
    - Milestone 3 for reads, Milestone 4 for moves.
@@ -80,16 +124,19 @@ Next hardest: the dependency read in `scripts/super-board-deps.sh`. One GraphQL 
 
 ## Open questions
 
-1. **Exclusive labels.** Does adding `status/Ready` through the API remove `status/Backlog` in the same call? If not, a move is "remove, then add" and the assignee claim covers the gap. Milestone 4.
-2. **Draft pull requests.** How a draft is set and cleared through the API. Milestone 4.
+1. **Exclusive labels.** Answered by the live check: adding `status/Ready` through the API removes `status/Backlog` in the same call, when the labels carry the exclusive flag.
+2. **Draft pull requests.** Answered by the live check: a `WIP:` or `[WIP]` title prefix. The prefixes are a server setting (`WORK_IN_PROGRESS_PREFIXES`; the test used the defaults), so the layer reads `draft` back. Milestone 4.
 3. **Close reason.** Gitea has no "not planned". `scripts/super-board-preflight.sh` counts a closed issue as finished work unless its `stateReason` is `NOT_PLANNED`. Proposal: the layer adds a label on `gh issue close --reason "not planned"` and reports `stateReason` from it. This adds a label to the board's vocabulary, so it needs a founder. Milestone 4.
-4. **Review threads.** Gitea has `POST /repos/{owner}/{repo}/pulls/comments/{id}/resolve`. Open: how a lane lists unresolved threads on Gitea, and whether the id it gets is the id that endpoint takes. Milestone 4.
-5. **`--search`.** Two forms are in the docs: `head:issue-<N>-*` and `<symptom> in:title,body`. The layer answers those two by filtering a list and refuses any other search. Milestone 3.
-6. **Linked issues for approval.** Whether Gitea's closing words match GitHub's, and whether the issue timeline is a better source than the body. Milestone 5, both founders.
-7. **Edited comments.** The approval check treats a comment as edited when `updated_at` differs from `created_at`. To verify on Gitea: an untouched comment keeps them equal, and an edit changes them. Milestone 5.
+4. **Review threads.** Answered by the live check: an unresolved thread is a review comment whose `resolver` is null, and that comment's id is the id to resolve. Milestone 4 builds it.
+5. **`--search`.** Two forms are in the docs: `head:issue-<N>-*` and `<symptom> in:title,body`. The layer answers those two and refuses any other search. Checked live: Gitea's `q` finds a word in a title or a body. For the head pattern the layer filters the list itself, because Gitea ignores `head`. Milestone 3.
+6. **Linked issues for approval.** Answered in part by the live check: the nine closing words match, and the issue's timeline confirms a closing link. The words are a server setting too, and the timeline shows what this server decided. Still for both founders: whether "closing words in the body, confirmed on the timeline" is what "linked" should mean. Milestone 5.
+7. **Edited comments.** Answered by the live check: an untouched comment keeps `updated_at` equal to `created_at`, an edit changes it, and a reaction does not.
 8. **Robot or person.** "Fork Architecture" proposes a configured list of robot logins. Still open: where the list lives and who may change it. Milestone 5, both founders.
-9. **jq.** Whether jq 1.7 and gh's built-in jq agree on the 17 filters. Milestone 3.
+9. **jq.** `jq` 1.7 compiles all 17 filters. Whether it and gh's built-in jq give the same output is still to verify. Milestone 3.
 10. **Skill docs.** Most of the 195 doc call sites keep working through the layer. The 11 onboarding commands need Gitea text in Milestone 7. Whether a skill doc gets one neutral text or a text per code host is not decided.
+11. **Who may read a permission.** New from the live check. The approval check asks for the approver's permission, and with the robot's token Gitea answers HTTP 403. Two ways out: read `GET /repos/{owner}/{repo}/assignees`, which listed exactly the accounts with write access or more in both test repos and which the robot may read, or give the check a second token that belongs to an admin. The first needs no new credential. Milestone 5, both founders.
+12. **Approvals whitelist.** New from the live check. Without a whitelist that names the people who may approve, two robot accounts can approve each other's pull requests. This is a rule for the lab's branch protection (Milestone 8), and the Milestone 5 parity test should prove it.
+13. **Bot-type accounts.** New from the live check. Whether the lab's robot should be an account of type "bot". The API does not show the type, so the list of robot logins is needed either way.
 
 ## What the scanner does not see
 
@@ -135,82 +182,82 @@ Lines that name `gh` and are not call sites: arguments come from the caller (3),
 | `gh auth` | 0 / 0 / 3 | no |  |  | docs-only | Nothing to build. Names the command family. |
 | `gh auth login` | 0 / 0 / 4 | yes | --with-token |  | onboarding | No sign-in on Gitea: the token is read from the environment variable the board config names. |
 | `gh auth refresh` | 0 / 0 / 3 | yes | -s |  | onboarding | No token scopes to refresh: a Gitea token gets its scopes when it is made. |
-| `gh auth status` | 0 / 1 / 4 | no |  |  | shim | `GET /user` with the token. Lane docs ask agents to confirm it works, so it must answer. |
+| `gh auth status` | 0 / 1 / 4 | no |  |  | shim | `GET /user` with the token. Lane docs ask agents to confirm it works, so it must answer. **Live:** Answers with the account of the token, for a person and for a bot-type account. |
 | `gh auth switch` | 0 / 0 / 3 | yes | -u |  | onboarding | No account switching: the owner and the robot each have their own token. |
 | `gh issue` | 0 / 0 / 3 | no |  |  | docs-only | Nothing to build. Names the command family. |
-| `gh issue close` | 0 / 0 / 2 | yes | --reason |  | shim | `PATCH /repos/{owner}/{repo}/issues/{index}` with `state: closed`. `--reason` has no Gitea field and is dropped. Open question 3. |
+| `gh issue close` | 0 / 0 / 2 | yes | --reason |  | shim | `PATCH /repos/{owner}/{repo}/issues/{index}` with `state: closed`. `--reason` has no Gitea field and is dropped. Open question 3. **Live:** A `state_reason` in the body is accepted and ignored. The answer has no such field. |
 | `gh issue comment` | 5 / 0 / 9 | yes | --body -R |  | shim | `POST /repos/{owner}/{repo}/issues/{index}/comments`. |
-| `gh issue create` | 2 / 0 / 3 | yes | --body-file --label --title -R |  | shim | `POST /repos/{owner}/{repo}/issues`. Label names are turned into ids first (`GET /repos/{owner}/{repo}/labels`). Prints the issue URL as gh does. |
+| `gh issue create` | 2 / 0 / 3 | yes | --body-file --label --title -R |  | shim | `POST /repos/{owner}/{repo}/issues`. Label names are turned into ids first (`GET /repos/{owner}/{repo}/labels`). Prints the issue URL as gh does. **Live:** A label name in the body is refused (HTTP 422), so the lookup is needed. |
 | `gh issue delete` | 0 / 0 / 1 | yes |  |  | docs-only | Nothing to build. Listed in `status.md` as a command the status verb must never run. |
-| `gh issue edit` | 9 / 1 / 19 | yes | --add-assignee --add-label --remove-assignee --remove-label --repo -R |  | shim | Assignees: `POST` and `DELETE /repos/{owner}/{repo}/issues/{index}/assignees`. Labels: `POST /repos/{owner}/{repo}/issues/{index}/labels` by name, `DELETE /repos/{owner}/{repo}/issues/{index}/labels/{id}` by id after a lookup. The claim lock is `--add-assignee`. Hardest command 3. |
-| `gh issue list` | 1 / 0 / 6 | no | --assignee --json --limit --repo --state -l | body labels number stateReason title url | shim | `GET /repos/{owner}/{repo}/issues?type=issues` with `state`, `labels`, `assigned_by`, paged with `page` and `limit`. `stateReason` has no Gitea field: returned as null. Open question 3. |
-| `gh issue view` | 8 / 3 / 8 | no | --jq --json --repo -R -q | assignees body comments labels number state title url | shim | `GET /repos/{owner}/{repo}/issues/{index}`, plus `GET /repos/{owner}/{repo}/issues/{index}/comments` when `comments` is asked for. State is upper-cased to `OPEN` or `CLOSED` as gh prints it. |
-| `gh label create` | 4 / 0 / 4 | yes | --color --description --force --repo -R |  | shim | `POST /repos/{owner}/{repo}/labels`. `--force` becomes `PATCH /repos/{owner}/{repo}/labels/{id}` when the label exists. |
+| `gh issue edit` | 9 / 1 / 19 | yes | --add-assignee --add-label --remove-assignee --remove-label --repo -R |  | shim | Assignees: `POST` and `DELETE /repos/{owner}/{repo}/issues/{index}/assignees`. Labels: `POST /repos/{owner}/{repo}/issues/{index}/labels` by name, `DELETE /repos/{owner}/{repo}/issues/{index}/labels/{id}` by id after a lookup. The claim lock is `--add-assignee` followed by a read-back. **Live:** Two accounts that add themselves both end up assigned, so the read-back decides, as on GitHub. A label name is accepted when adding. When removing it answers HTTP 404: the id is needed. |
+| `gh issue list` | 1 / 0 / 6 | no | --assignee --json --limit --repo --state -l | body labels number stateReason title url | shim | `GET /repos/{owner}/{repo}/issues?type=issues` with `state`, `labels`, `assigned_by`, paged with `page` and `limit`. `stateReason` has no Gitea field: returned as null. Open question 3. **Live:** Without `type=issues` the list includes pull requests. `labels`, `assigned_by`, `state`, `limit` and `page` work. `X-Total-Count` gives the total. |
+| `gh issue view` | 8 / 3 / 8 | no | --jq --json --repo -R -q | assignees body comments labels number state title url | shim | `GET /repos/{owner}/{repo}/issues/{index}`, plus `GET /repos/{owner}/{repo}/issues/{index}/comments` when `comments` is asked for. State is upper-cased to `OPEN` or `CLOSED` as gh prints it. **Live:** An issue has no `state_reason`. Its `comments` field is a count, so the bodies need the second call. |
+| `gh label create` | 4 / 0 / 4 | yes | --color --description --force --repo -R |  | shim | A lookup by name first. Then `POST /repos/{owner}/{repo}/labels` when the label is new, or `PATCH /repos/{owner}/{repo}/labels/{id}` when it exists and `--force` is given. **Live:** Gitea accepts a second label with the same name (HTTP 201), so the lookup is needed every time. The colour is accepted with or without `#`. |
 | `gh label delete` | 0 / 0 / 1 | yes |  |  | docs-only | Nothing to build. Listed in `status.md` as a command the status verb must never run. |
 | `gh label edit` | 0 / 0 / 1 | yes |  |  | docs-only | Nothing to build. Listed in `status.md` as a command the status verb must never run. |
-| `gh label list` | 0 / 0 / 1 | no |  |  | shim | `GET /repos/{owner}/{repo}/labels`. |
+| `gh label list` | 0 / 0 / 1 | no |  |  | shim | `GET /repos/{owner}/{repo}/labels`. **Live:** Each label carries its `exclusive` flag. |
 | `gh pr` | 0 / 0 / 3 | no |  |  | docs-only | Nothing to build. Names the command family. |
-| `gh pr checks` | 0 / 0 / 1 | no |  |  | shim | `GET /repos/{owner}/{repo}/commits/{ref}/status` for the head commit. Only in the permission list in `run-workflow.md`. Gitea Actions results: to verify. |
-| `gh pr comment` | 1 / 0 / 2 | yes | --body |  | shim | `POST /repos/{owner}/{repo}/issues/{index}/comments`. A pull request is an issue on Gitea too. |
-| `gh pr create` | 0 / 0 / 6 | yes | --base --body-file --draft --head --label --title |  | shim | `POST /repos/{owner}/{repo}/pulls`. Label names are turned into ids first. `--draft`: the create and edit bodies have no draft field in 1.27.3. Open question 2. |
-| `gh pr diff` | 1 / 1 / 1 | no | --repo |  | shim | `GET /repos/{owner}/{repo}/pulls/{index}.diff`. The read helper checks this diff against the counts from `pr view`. Hardest command 2. |
-| `gh pr edit` | 0 / 0 / 2 | yes |  |  | shim | `PATCH /repos/{owner}/{repo}/pulls/{index}` for title, body and labels. Only in the permission list and a forbidden list. The pack edits bodies through `super-board-pr-body.sh`. |
-| `gh pr list` | 5 / 0 / 4 | no | --jq --json --limit --repo --search --state | baseRefName body files headRefName headRefOid number title url | shim | `GET /repos/{owner}/{repo}/pulls?state=`. `merged` is `closed` filtered on `merged`. `files` costs one `GET /repos/{owner}/{repo}/pulls/{index}/files` per pull request. `--search` uses GitHub search words. Only the two forms in the docs are answered, by filtering. Open question 5. |
-| `gh pr merge` | 1 / 2 / 8 | yes | --auto --body-file --delete-branch --match-head-commit --repo --squash --subject |  | shim | `POST /repos/{owner}/{repo}/pulls/{index}/merge` with `do: squash`, `head_commit_id`, `delete_branch_after_merge`, `merge_title_field`, `merge_message_field`. Safety gate, Milestone 5. `--auto` is refused. Hardest command 1. |
-| `gh pr ready` | 0 / 0 / 5 | yes |  |  | shim | `PATCH /repos/{owner}/{repo}/pulls/{index}` to clear the draft mark. How the draft mark is set and cleared through the API: open question 2. |
-| `gh pr view` | 4 / 3 / 12 | no | --jq --json --repo -q | additions baseRefName body changedFiles comments deletions files headRefName headRefOid labels mergeCommit state | shim | `GET /repos/{owner}/{repo}/pulls/{index}`, plus `/files` and the issue comments when asked for. Field names differ: `headRefOid` is `head.sha`, `mergeCommit.oid` is `merge_commit_sha`, `changedFiles` is `changed_files`, `files[].path` is `filename`. State is `MERGED` when `merged` is true. |
+| `gh pr checks` | 0 / 0 / 1 | no |  |  | shim | `GET /repos/{owner}/{repo}/commits/{ref}/status` for the head commit. Only in the permission list in `run-workflow.md`. Gitea Actions results: to verify. **Live:** With no checks the combined state is `pending`. One `success` status makes it `success`. |
+| `gh pr comment` | 1 / 0 / 2 | yes | --body |  | shim | `POST /repos/{owner}/{repo}/issues/{index}/comments`. A pull request is an issue on Gitea too. **Live:** A comment posted through the issue path lands on the pull request (HTTP 201). |
+| `gh pr create` | 0 / 0 / 6 | yes | --base --body-file --draft --head --label --title |  | shim | `POST /repos/{owner}/{repo}/pulls`. Label names are turned into ids first. `--draft` becomes a `WIP: ` title prefix. The layer must hide the prefix again when it reports the title. The prefixes are a server setting, so the layer reads `draft` back. **Live:** `draft` in the body is ignored. A title that starts with `WIP:` or `[WIP]`, in any letter case, reads back as `draft: true`. `Draft:` does not. A label name is refused (HTTP 422). |
+| `gh pr diff` | 1 / 1 / 1 | no | --repo |  | shim | `GET /repos/{owner}/{repo}/pulls/{index}.diff`. The read helper checks this diff against the counts from `pr view`. Hardest command 2. **Live:** The read helper's own check accepted Gitea's diff against Gitea's counts for an edit, a rename, a rename with edits, a deletion, binary files, a mode change, an empty file, 65 and 122 files, a 3,000-line file and a 12,000-character line. |
+| `gh pr edit` | 0 / 0 / 2 | yes |  |  | shim | `PATCH /repos/{owner}/{repo}/pulls/{index}` for title, body and labels. Only in the permission list and a forbidden list. The pack edits bodies through `super-board-pr-body.sh`. **Live:** Title and body changes work. The answer is HTTP 201. |
+| `gh pr list` | 5 / 0 / 4 | no | --jq --json --limit --repo --search --state | baseRefName body files headRefName headRefOid number title url | shim | `GET /repos/{owner}/{repo}/pulls?state=`. `merged` is `closed` filtered on `merged`. `files` costs one `GET /repos/{owner}/{repo}/pulls/{index}/files` per pull request. `--search` uses GitHub search words. Only the two forms in the docs are answered, by filtering. Open question 5. **Live:** `state=closed` returns merged and unmerged pull requests, each with `merged`. `GET /repos/{owner}/{repo}/issues?type=pulls&q=<word>` finds a word in the title or the body. |
+| `gh pr merge` | 1 / 2 / 8 | yes | --auto --body-file --delete-branch --match-head-commit --repo --squash --subject |  | shim | `POST /repos/{owner}/{repo}/pulls/{index}/merge` with `do: squash`, `head_commit_id`, `delete_branch_after_merge`, `merge_title_field`, `merge_message_field`. Safety gate, Milestone 5. `--auto` is refused. Hardest command 1. **Live:** A wrong `head_commit_id` answers HTTP 409 `head out of date` and merges nothing. A refusal answers HTTP 405 with its reason: not enough approvals, work in progress, user not allowed, already merged. `Please try again later` is also HTTP 405 and means Gitea is still checking the pull request. After a merge the pull request reads back `merged: true` with a 40-character `merge_commit_sha`, the subject on `main` is the one passed in, and the head branch is gone. |
+| `gh pr ready` | 0 / 0 / 5 | yes |  |  | shim | `PATCH /repos/{owner}/{repo}/pulls/{index}` with the title minus its `WIP: ` prefix. The draft state lives in the title. **Live:** Removing the prefix flips `draft` to false. Sending `draft` in the body does nothing. |
+| `gh pr view` | 4 / 3 / 12 | no | --jq --json --repo -q | additions baseRefName body changedFiles comments deletions files headRefName headRefOid labels mergeCommit state | shim | `GET /repos/{owner}/{repo}/pulls/{index}`, plus `/files` and the issue comments when asked for. Field names differ: `headRefOid` is `head.sha`, `mergeCommit.oid` is `merge_commit_sha`, `changedFiles` is `changed_files`, `files[].path` is `filename`. State is `MERGED` when `merged` is true. **Live:** The counts are there as soon as the pull request exists. `merge_commit_sha` is null until the merge. The file list comes 30 to a page, 50 at most. |
 | `gh release create` | 0 / 0 / 1 | yes |  |  | docs-only | Nothing to build. Listed in `status.md` as a command the status verb must never run. |
 | `gh repo create` | 0 / 0 / 1 | yes |  |  | onboarding | The repo is made in Gitea before onboarding starts. |
 | `gh repo delete` | 0 / 0 / 1 | yes |  |  | docs-only | Nothing to build. Listed in `status.md` as a command the status verb must never run. |
 | `gh repo edit` | 0 / 0 / 1 | yes |  |  | docs-only | Nothing to build. Listed in `status.md` as a command the status verb must never run. |
-| `gh repo view` | 4 / 0 / 3 | no | --jq --json -q | defaultBranchRef nameWithOwner owner | shim | `GET /repos/{owner}/{repo}`. `nameWithOwner` is `full_name`, `defaultBranchRef.name` is `default_branch`. The repo comes from the board config, else from the git remote. |
+| `gh repo view` | 4 / 0 / 3 | no | --jq --json -q | defaultBranchRef nameWithOwner owner | shim | `GET /repos/{owner}/{repo}`. `nameWithOwner` is `full_name`, `defaultBranchRef.name` is `default_branch`. The repo comes from the board config, else from the git remote. **Live:** `full_name`, `default_branch`, `owner.login` and `permissions.push` are all there. |
 
 ## REST calls (`gh api <path>`)
 
 | Command | Run / text / docs | Writes | Flags seen | `--json` fields | Handling | Gitea answer |
 | --- | --- | --- | --- | --- | --- | --- |
 | `gh api` | 0 / 0 / 4 | no | --input |  | docs-only | Nothing to build. Names `gh api` without a path, or as a permission pattern. |
-| `gh api -X DELETE repos/{owner}/{repo}/issues/{n}/assignees` | 0 / 0 / 1 | yes | -X -f |  | shim | Same path on Gitea. Body `{"assignees": [...]}`. |
-| `gh api -X DELETE repos/{owner}/{repo}/issues/{n}/labels/{n}` | 0 / 0 / 1 | yes | -X |  | shim | `DELETE /repos/{owner}/{repo}/issues/{index}/labels/{id}`. Gitea takes the label id here, the docs pass the name: looked up first. |
-| `gh api rate_limit` | 5 / 0 / 4 | no | --jq |  | github-only | No such endpoint. The layer returns a fixed full quota in the shape `--kind quota` checks, so no guard ever sleeps. |
-| `gh api repos/{owner}/{repo}` | 0 / 0 / 1 | no | --jq |  | shim | Same path on Gitea. `permissions.push` has the same name. |
-| `gh api repos/{owner}/{repo}/collaborators/{n}/permission` | 1 / 0 / 0 | no |  |  | shim | Same path on Gitea. Safety gate, Milestone 5. Gitea answers `none`, `read`, `write`, `admin` or `owner`. `owner` is not in the set the approval check accepts, so it is mapped to `admin`. |
-| `gh api repos/{owner}/{repo}/commits/{n}/check-runs` | 0 / 0 / 1 | no |  |  | shim | `GET /repos/{owner}/{repo}/commits/{ref}/status`, reshaped as check runs. Gitea Actions results: to verify. |
-| `gh api repos/{owner}/{repo}/issues/{n}` | 0 / 0 / 2 | no | --jq |  | shim | Same path on Gitea. `body` has the same name. |
-| `gh api repos/{owner}/{repo}/issues/{n}/comments` | 1 / 2 / 1 | no | --paginate --slurp |  | shim | Same path on Gitea. It returns every comment in one answer, so `--paginate --slurp` wraps it as one page. Safety gate, Milestone 5. A comment's `user` has no `type` on Gitea: the layer adds `User` or `Bot` from the configured robot logins. Hardest command 4. |
-| `gh api repos/{owner}/{repo}/labels` | 1 / 0 / 0 | no | --paginate --slurp |  | shim | Same path on Gitea. The only caller is `board-migrate`. |
-| `gh api repos/{owner}/{repo}/pulls/{n}` | 1 / 0 / 1 | no | --jq |  | shim | Same path on Gitea. `head.sha` and `body` have the same names. |
-| `gh api repos/{owner}/{repo}/pulls/{n}/files` | 0 / 0 / 1 | no |  |  | shim | Same path on Gitea. `filename` has the same name. |
-| `gh api repos/{owner}/{repo}/pulls?head&state` | 0 / 0 / 1 | no |  |  | shim | `GET /repos/{owner}/{repo}/pulls/{base}/{head}`, or the list filtered on the head branch. Gitea's list has no `head` filter. |
-| `gh api user/repository_invitations` | 0 / 0 / 1 | no |  |  | onboarding | No invitations on Gitea: a collaborator is added directly. |
+| `gh api -X DELETE repos/{owner}/{repo}/issues/{n}/assignees` | 0 / 0 / 1 | yes | -X -f |  | shim | Same path on Gitea. Body `{"assignees": [...]}`. **Live:** Answers HTTP 200 with the assignees that remain. |
+| `gh api -X DELETE repos/{owner}/{repo}/issues/{n}/labels/{n}` | 0 / 0 / 1 | yes | -X |  | shim | `DELETE /repos/{owner}/{repo}/issues/{index}/labels/{id}`. Gitea takes the label id here, the docs pass the name: looked up first. **Live:** A name answers HTTP 404. The id answers HTTP 204. |
+| `gh api rate_limit` | 5 / 0 / 4 | no | --jq |  | github-only | No such endpoint. The layer answers in the shape `--kind quota` checks. "Fork Architecture" asks for a polite fixed pause on Gitea. Where that pause lives is decided in Milestone 3. **Live:** `GET /rate_limit` answers HTTP 404. |
+| `gh api repos/{owner}/{repo}` | 0 / 0 / 1 | no | --jq |  | shim | Same path on Gitea. `permissions.push` has the same name. **Live:** `permissions.push` is true for a write collaborator. |
+| `gh api repos/{owner}/{repo}/collaborators/{n}/permission` | 1 / 0 / 0 | no |  |  | shim | Same path on Gitea, but only the owner, a repo admin or a site admin may ask about another account. Safety gate, Milestone 5. The robot must not be a repo admin, so its token cannot ask about the person who approved. Open question 11. Gitea can also answer `owner`, which the approval check does not accept: mapped to `admin`. **Live:** Answers seen: `owner`, `admin`, `write`, `read`, `none`. A write collaborator who asks about another account gets HTTP 403. In both test repos `GET /repos/{owner}/{repo}/assignees` listed exactly the accounts with write access or more, and a write collaborator may read it. |
+| `gh api repos/{owner}/{repo}/commits/{n}/check-runs` | 0 / 0 / 1 | no |  |  | shim | `GET /repos/{owner}/{repo}/commits/{ref}/status`, reshaped as check runs. Gitea Actions results: to verify. **Live:** The GitHub path answers HTTP 404. `GET /repos/{owner}/{repo}/commits/{sha}/status` works. |
+| `gh api repos/{owner}/{repo}/issues/{n}` | 0 / 0 / 2 | no | --jq |  | shim | Same path on Gitea. `body` has the same name. **Live:** Answers for an issue number and for a pull request number. A pull request's answer carries a `pull_request` object with `merged` and `draft`. `comments` is a count. There is no `state_reason`. |
+| `gh api repos/{owner}/{repo}/issues/{n}/comments` | 1 / 2 / 1 | no | --paginate --slurp |  | shim | Same path on Gitea. It returns every comment in one answer, so `--paginate --slurp` wraps it as one page. Safety gate, Milestone 5. A comment's `user` has no `type` on Gitea: the layer adds `User` or `Bot` from the configured robot logins. Hardest command 4. **Live:** All 60 comments of a test issue came back in one answer. `limit` and `page` were ignored. `created_at` equals `updated_at` until the body is edited. A reaction does not change `updated_at`. `user` has no `type`, also for a bot-type account. |
+| `gh api repos/{owner}/{repo}/labels` | 1 / 0 / 0 | no | --paginate --slurp |  | shim | Same path on Gitea. The only caller is `board-migrate`. **Live:** All 10 labels of the test repo came back in one answer. `limit=3` returned 3, with `X-Total-Count: 10` and no `Link` header. |
+| `gh api repos/{owner}/{repo}/pulls/{n}` | 1 / 0 / 1 | no | --jq |  | shim | Same path on Gitea. `head.sha` and `body` have the same names. **Live:** `head.sha`, `head.ref`, `base.ref`, `body` and `draft` are there. |
+| `gh api repos/{owner}/{repo}/pulls/{n}/files` | 0 / 0 / 1 | no |  |  | shim | Same path on Gitea. `filename` has the same name. **Live:** 30 files to a page, 50 at most even when more are asked for. `X-Total-Count` gives the total. A 122-file pull request listed all 122. |
+| `gh api repos/{owner}/{repo}/pulls?head&state` | 0 / 0 / 1 | no |  |  | shim | `GET /repos/{owner}/{repo}/pulls/{base}/{head}`, or the list filtered on the head branch. Gitea's list has no `head` filter. **Live:** Gitea ignores `head` and answers with every pull request, so the call must not be passed through. `GET /repos/{owner}/{repo}/pulls/main/<branch>` found the right one. |
+| `gh api user/repository_invitations` | 0 / 0 / 1 | no |  |  | onboarding | No invitations on Gitea: a collaborator is added directly. **Live:** Answers HTTP 404. |
 | `gh api users/{n}` | 0 / 0 / 1 | no | --jq |  | onboarding | Used to find a GitHub node id for the Projects board. Not needed. |
-| `gh api -X PATCH repos/{owner}/{repo}/issues/comments/{n}` | 0 / 0 / 3 | yes | -F -X |  | shim | Same path on Gitea. |
-| `gh api -X PATCH repos/{owner}/{repo}/issues/{n}` | 0 / 0 / 1 | yes | -X -f |  | shim | Same path on Gitea for `state`. `state_reason` has no Gitea field and is dropped. Open question 3. |
-| `gh api -X PATCH repos/{owner}/{repo}/pulls/{n}` | 1 / 0 / 0 | yes | --input -X |  | shim | Same path on Gitea. The JSON body on standard input is passed through. |
+| `gh api -X PATCH repos/{owner}/{repo}/issues/comments/{n}` | 0 / 0 / 3 | yes | -F -X |  | shim | Same path on Gitea. **Live:** Works. `updated_at` moves. |
+| `gh api -X PATCH repos/{owner}/{repo}/issues/{n}` | 0 / 0 / 1 | yes | -X -f |  | shim | Same path on Gitea for `state`. `state_reason` has no Gitea field and is dropped. Open question 3. **Live:** Answers HTTP 201. `state_reason` is ignored. |
+| `gh api -X PATCH repos/{owner}/{repo}/pulls/{n}` | 1 / 0 / 0 | yes | --input -X |  | shim | Same path on Gitea. The JSON body on standard input is passed through. **Live:** Answers HTTP 201. |
 | `gh api -X PATCH user/repository_invitations/{n}` | 0 / 0 / 1 | yes | -X |  | onboarding | No invitations on Gitea: a collaborator is added directly. |
-| `gh api -X POST repos/{owner}/{repo}/issues/{n}/comments` | 0 / 0 / 2 | yes | -F -f |  | shim | Same path on Gitea. |
-| `gh api -X POST repos/{owner}/{repo}/issues/{n}/labels` | 0 / 0 / 1 | yes | -f |  | shim | Same path on Gitea. Label names are accepted. |
-| `gh api -X PUT repos/{owner}/{repo}/collaborators/{n}` | 0 / 0 / 1 | yes | -X -f |  | onboarding | Same path on Gitea. `permission=push` becomes `write`. |
+| `gh api -X POST repos/{owner}/{repo}/issues/{n}/comments` | 0 / 0 / 2 | yes | -F -f |  | shim | Same path on Gitea. **Live:** Answers HTTP 201. |
+| `gh api -X POST repos/{owner}/{repo}/issues/{n}/labels` | 0 / 0 / 1 | yes | -f |  | shim | Same path on Gitea. Label names are accepted. **Live:** Names are accepted. Adding an exclusive label removes the other label in its scope. |
+| `gh api -X PUT repos/{owner}/{repo}/collaborators/{n}` | 0 / 0 / 1 | yes | -X -f |  | onboarding | Same path on Gitea. `permission=push` must become `write`. **Live:** `push` is refused (HTTP 500, `Invalid access mode`). `write` answers HTTP 204. |
 
 ## GraphQL (`gh api graphql`)
 
 | Command | Run / text / docs | Writes | Flags seen | `--json` fields | Handling | Gitea answer |
 | --- | --- | --- | --- | --- | --- | --- |
-| `gh api graphql (query not shown)` | 0 / 0 / 7 | no |  |  | docs-only | The layer refuses GraphQL and names `super-board-card.sh` and the REST forms instead. The docs name `gh api graphql` without a query: budget notes and forbidden lists. |
+| `gh api graphql (query not shown)` | 0 / 0 / 7 | no |  |  | docs-only | The layer refuses GraphQL and names `super-board-card.sh` and the REST forms instead. The docs name `gh api graphql` without a query: budget notes and forbidden lists. **Live:** Gitea has no GraphQL endpoint: `/api/graphql` answers HTTP 405 and `/api/v1/graphql` HTTP 404. |
 | `gh api graphql (resolveReviewThread)` | 0 / 0 / 1 | no |  |  | native | `POST /repos/{owner}/{repo}/pulls/comments/{id}/resolve`. Same call as the mutation below, named without its query. |
-| `gh api graphql mutation resolveReviewThread{thread}` | 0 / 0 / 1 | yes | -f |  | native | `POST /repos/{owner}/{repo}/pulls/comments/{id}/resolve`. The layer accepts this one mutation by name. An instruction to the build and QA lanes. How a lane finds the comment id on Gitea: open question 4. |
+| `gh api graphql mutation resolveReviewThread{thread}` | 0 / 0 / 1 | yes | -f |  | native | `POST /repos/{owner}/{repo}/pulls/comments/{id}/resolve`. The layer accepts this one mutation by name. An instruction to the build and QA lanes. The id to pass is the review comment's id. **Live:** Resolving answers HTTP 204 and sets the comment's `resolver`. An unresolved thread is a review comment whose `resolver` is null. There is no single list: read `pulls/{index}/reviews`, then each review's `comments`. |
 | `gh api graphql mutation updateProjectV2Collaborators{clientMutationId}` | 0 / 0 / 1 | yes | -f |  | onboarding | Adds the robot to the GitHub Projects board. Not needed: there is no board object. |
 | `gh api graphql mutation updateProjectV2Field{projectV2Field}` | 1 / 0 / 0 | yes | --input |  | github-only | `board-migrate` sets the columns of a GitHub Projects board. On Gitea that verb creates the status labels instead (Milestone 7) and never reaches this call. |
-| `gh api graphql mutation updateProjectV2ItemFieldValue{projectV2Item}` | 1 / 0 / 0 | yes | -f |  | native | `super-board-card.sh move`: set the exclusive `status/<Column>` label on the issue. Whether adding an exclusive label removes the old one in the same call: open question 1. |
+| `gh api graphql mutation updateProjectV2ItemFieldValue{projectV2Item}` | 1 / 0 / 0 | yes | -f |  | native | `super-board-card.sh move`: set the exclusive `status/<Column>` label on the issue. The status labels must be created with the exclusive flag. **Live:** Adding an exclusive `status/*` label, by name or by id, removes the previous one in the same call. Without the exclusive flag both labels stay. |
 | `gh api graphql query node{on Issue{labels}}` | 1 / 0 / 0 | no | --input |  | github-only | Part of `board-migrate`. Not reached on Gitea. |
 | `gh api graphql query node{on ProjectV2Item{id updatedAt type fieldValueByName}}` | 2 / 0 / 0 | no | --input |  | github-only | Part of `board-migrate`. Not reached on Gitea. |
 | `gh api graphql query node{on ProjectV2SingleSelectField{options}}` | 1 / 0 / 0 | no | --input |  | github-only | Part of `board-migrate`. Not reached on Gitea. |
 | `gh api graphql query node{on ProjectV2{items}}` | 1 / 0 / 0 | no | --input |  | github-only | Part of `board-migrate`. Not reached on Gitea. |
 | `gh api graphql query rateLimit{limit remaining used resetAt}` | 1 / 0 / 0 | no | -f |  | github-only | Refused. `super-board-gh-guard.sh` already keeps the REST reading when this call fails. |
-| `gh api graphql query repositoryOwner{on ProjectV2Owner{projectV2}}` | 3 / 0 / 0 | no | --paginate --slurp -F -f |  | native | `super-board-card.sh ids` and `items`, and the status snapshot: `GET /repos/{owner}/{repo}/issues?type=issues&state=all`, paged, read by status label. Three call sites: two in `super-board-card.sh`, one in `super-board-status.py`. |
-| `gh api graphql query repository{defaultBranchRef pullRequest}` | 1 / 0 / 0 | no | --paginate --slurp -F -f |  | native | `GET /repos/{owner}/{repo}/pulls/{index}` and `GET /repos/{owner}/{repo}` in the approval check. Linked issues come from the closing words in the pull request body. Safety gate, Milestone 5. Hardest command 4. |
-| `gh api graphql query repository{issueOrPullRequest}` | 1 / 0 / 0 | no | -F -f |  | native | `super-board-card.sh status` and `item-id`: `GET /repos/{owner}/{repo}/issues/{index}`, read by status label. |
-| `gh api graphql query repository{issues}` | 2 / 0 / 0 | no | --paginate --slurp -F -f |  | native | `GET /repos/{owner}/{repo}/issues?type=issues`, paged, plus the comments each issue needs, rebuilt into the page shape the read helper checks. Dependency graph and issue history. Hardest command 5. |
+| `gh api graphql query repositoryOwner{on ProjectV2Owner{projectV2}}` | 3 / 0 / 0 | no | --paginate --slurp -F -f |  | native | `super-board-card.sh ids` and `items`, and the status snapshot: `GET /repos/{owner}/{repo}/issues?type=issues&state=all`, paged, read by status label. Three call sites: two in `super-board-card.sh`, one in `super-board-status.py`. **Live:** `GET /repos/{owner}/{repo}/projects` answers HTTP 404: there is no board API. The issue list pages with `limit` and `page`. |
+| `gh api graphql query repository{defaultBranchRef pullRequest}` | 1 / 0 / 0 | no | --paginate --slurp -F -f |  | native | `GET /repos/{owner}/{repo}/pulls/{index}` and `GET /repos/{owner}/{repo}` in the approval check. Linked issues: the closing words in the pull request body name the candidates, and each one is confirmed on that issue's timeline. Safety gate, Milestone 5. Hardest command 4. **Live:** All nine closing words (`close`, `closes`, `closed`, `fix`, `fixes`, `fixed`, `resolve`, `resolves`, `resolved`) put a `pull_ref` entry with `ref_action: closes` on the issue's timeline as soon as the pull request exists. `refs` and `see` give `ref_action: none`. The merge then closes the issue. |
+| `gh api graphql query repository{issueOrPullRequest}` | 1 / 0 / 0 | no | -F -f |  | native | `super-board-card.sh status` and `item-id`: `GET /repos/{owner}/{repo}/issues/{index}`, read by status label. **Live:** The issue path also answers for a pull request number, with a `pull_request` object. |
+| `gh api graphql query repository{issues}` | 2 / 0 / 0 | no | --paginate --slurp -F -f |  | native | `GET /repos/{owner}/{repo}/issues?type=issues`, paged, plus the comments each issue needs, rebuilt into the page shape the read helper checks. Dependency graph and issue history. Next hardest after the five. **Live:** A repo-wide comment list exists too (`GET /repos/{owner}/{repo}/issues/comments`), 30 to a page with `X-Total-Count`. |
 | `gh api graphql query search{pageInfo nodes}` | 1 / 0 / 0 | no | -F -f |  | native | `GET /repos/{owner}/{repo}/pulls?state=closed` with reviews and comments. The `prs` source of super-collect. Not on the path of a board run and in no milestone yet: until it is built the source reports itself unavailable on Gitea. |
 | `gh api graphql query viewer{login}` | 0 / 0 / 1 | no | -f |  | onboarding | `GET /user`. A connection check in `onboard.md`. |
 
