@@ -27,7 +27,7 @@ Three things differ from what "Fork Architecture" expected. None breaks the desi
 
 ## What the live check showed
 
-*Run on December 3, 2026 against a throwaway Gitea 1.27.3: the official release binary with its checksum verified, a SQLite database, invented accounts and repos, 127.0.0.1 only. Each fact is also in the "Live:" part of the answer it belongs to.*
+*Run on December 3, 2026 against a throwaway Gitea 1.27.3: the official release binary with its checksum verified, a SQLite database, invented accounts and repos, 127.0.0.1 only. A fact about a command is also in the "Live:" part of that command's answer. The probe scripts and their raw output are kept outside the repo, with the owner's progress reports.*
 
 Confirmed:
 
